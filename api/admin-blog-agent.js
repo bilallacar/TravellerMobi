@@ -115,7 +115,25 @@ async function requestGeminiJson({ apiKey, model, prompt }) {
     return JSON.parse(cleanedJsonStr);
 }
 
+const ALLOWED_CORS_ORIGINS = new Set([
+    'https://traveller-mobi.vercel.app',
+    'capacitor://localhost',
+    'ionic://localhost',
+    'https://localhost',
+    'http://localhost'
+]);
+
 export default async function handler(req, res) {
+    const origin = String(req.headers?.origin || '');
+    if (ALLOWED_CORS_ORIGINS.has(origin)) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    }
+    if (req.method === 'OPTIONS') {
+        return res.status(204).end();
+    }
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Robots-Tag', 'noindex, nofollow');

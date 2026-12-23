@@ -1,6 +1,7 @@
 // js/modules/analytics.js - Privacy-friendly Visitor Traffic Tracker, Bot/Localhost Filter & Detailed Device Detection
 
 import * as db from '../../db.js';
+import { getApiUrl } from '../../config.js';
 import { state } from '../state.js';
 
 const VISITOR_ID_KEY = 'travellermobi_visitor_id_v1';
@@ -306,7 +307,7 @@ async function resolveGeoInfo() {
         const fallback = { country: null, city: null, region: null };
         if (shouldSkipTracking()) return fallback;
         try {
-            const res = await fetch('/api/geo', { cache: 'no-store' });
+            const res = await fetch(getApiUrl('/api/geo'), { cache: 'no-store' });
             if (!res.ok) return fallback;
             const ct = res.headers.get('content-type') || '';
             if (!ct.includes('application/json')) return fallback;

@@ -1,0 +1,78 @@
+name: Build iOS App (Capacitor Cloud macOS)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'ios-v*'
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Capacitor & native plugins
+        run: npm install
+
+      - name: Bundle web assets into www/
+        run: npm run prepare:www
+
+      - name: Initialize Capacitor iOS platform
+        run: npx cap add ios
+
+      - name: Configure iOS Info.plist (Turkish Privacy Strings & Deep Link Scheme)
+        run: |
+          PLIST="ios/App/App/Info.plist"
+          /usr/libexec/PlistBuddy -c "Add :NSLocationWhenInUseUsageDescription string 'Haritada anlık konumunuzu göstermek, yakın mekanları bulmak ve yürüyüş rotası hesaplamak için konum izni gereklidir.'" "$PLIST" || \
+          /usr/libexec/PlistBuddy -c "Set :NSLocationWhenInUseUsageDescription 'Haritada anlık konumunuzu göstermek, yakın mekanları bulmak ve yürüyüş rotası hesaplamak için konum izni gereklidir.'" "$PLIST"
+
+          /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string 'Seyahat anılarınıza fotoğraf çekip eklemek ve bilet/fiş taramak için kamera izni gereklidir.'" "$PLIST" || \
+          /usr/libexec/PlistBuddy -c "Set :NSCameraUsageDescription 'Seyahat anılarınıza fotoğraf çekip eklemek ve bilet/fiş taramak için kamera izni gereklidir.'" "$PLIST"
+
+          /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryUsageDescription string 'Anı günlüğünüze galerinizden fotoğraf seçip yüklemek için galeri erişimi gereklidir.'" "$PLIST" || \
+          /usr/libexec/PlistBuddy -c "Set :NSPhotoLibraryUsageDescription 'Anı günlüğünüze galerinizden fotoğraf seçip yüklemek için galeri erişimi gereklidir.'" "$PLIST"
+
+          /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryAddUsageDescription string 'Oluşturduğunuz rota infografiklerini ve Story kartlarını galerinize kaydetmek için izin gereklidir.'" "$PLIST" || \
+          /usr/libexec/PlistBuddy -c "Set :NSPhotoLibraryAddUsageDescription 'Oluşturduğunuz rota infografiklerini ve Story kartlarını galerinize kaydetmek için izin gereklidir.'" "$PLIST"
+
+          /usr/libexec/PlistBuddy -c "Add :ITSAppUsesNonExemptEncryption bool false" "$PLIST" || \
+          /usr/libexec/PlistBuddy -c "Set :ITSAppUsesNonExemptEncryption false" "$PLIST"
+
+          # Register custom URL scheme travellermobi:// for auth/share deep links
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" "$PLIST" || true
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0 dict" "$PLIST" || true
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLName string com.travellermobi.app" "$PLIST" || true
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" "$PLIST" || true
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string travellermobi" "$PLIST" || true
+
+      - name: Sync Capacitor iOS project & CocoaPods
+        run: npx cap sync ios
+
+      - name: Verify Unsigned iOS Release Build (Xcode)
+        run: |
+          cd ios/App
+          xcodebuild \
+            -workspace App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            clean build
+
+      - name: Upload Unsigned iOS .app Artifact (Build Verification)
+        uses: actions/upload-artifact@v4
+        with:
+          name: TravellerMobi-ios-unsigned-app
+          path: ios/App/build/Build/Products/Release-iphoneos/App.app
+          if-no-files-found: error

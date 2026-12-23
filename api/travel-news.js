@@ -353,7 +353,29 @@ async function loadServerNewsSources() {
     return { customFeeds, blockedSources };
 }
 
+const ALLOWED_CORS_ORIGINS = new Set([
+    'https://traveller-mobi.vercel.app',
+    'capacitor://localhost',
+    'ionic://localhost',
+    'https://localhost',
+    'http://localhost'
+]);
+
+function applyCors(req, res) {
+    const origin = String(req.headers?.origin || '');
+    if (ALLOWED_CORS_ORIGINS.has(origin)) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    }
+}
+
 export default async function handler(req, res) {
+    applyCors(req, res);
+    if (req.method === 'OPTIONS') {
+        return res.status(204).end();
+    }
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.setHeader('Cache-Control', 'public, s-maxage=600, stale-while-revalidate=1200');
 

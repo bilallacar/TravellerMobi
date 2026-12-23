@@ -3,6 +3,7 @@
 import { state } from '../state.js';
 import * as db from '../../db.js';
 import { showToast, escapeHtml, calculateDistance, isValidCoord } from '../utils.js';
+import { getCurrentPositionNative, triggerHaptic } from './native.js';
 import { openStoryModal, initStoryExportEvents } from './story_export.js';
 import { fetchTripWeather, renderPlacesWeatherPill } from './weather.js';
 
@@ -679,54 +680,37 @@ export async function requestLocationFromPermissionModal() {
         btn.innerHTML = `<span style="display:inline-flex;align-items:center;gap:8px;">⏳ Konum Alınıyor...</span>`;
     }
 
-    if (!navigator.geolocation) {
-        if (alertBox) {
-            alertBox.innerHTML = "❌ Tarayıcınız konum servisini desteklemiyor.";
-            alertBox.classList.remove('hidden');
-        }
-        if (btn) {
-            btn.disabled = false;
-            btn.innerHTML = "📍 Konumu Şimdi Al (Tek Tıkla)";
-        }
-        return;
-    }
-
-    navigator.geolocation.getCurrentPosition(
-        (pos) => {
+    getCurrentPositionNative({ enableHighAccuracy: true, timeout: 10000, maximumAge: 10000 })
+        .then((pos) => {
             if (btn) {
                 btn.disabled = false;
                 btn.innerHTML = "📍 Konumu Şimdi Al (Tek Tıkla)";
             }
             closeLocationPermissionModal();
 
-            const latlng = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+            const latlng = { lat: pos.lat, lng: pos.lng };
             if (mapInstance) {
                 mapInstance.setView([latlng.lat, latlng.lng], 16);
             }
             onLocationFound({
                 latlng: latlng,
-                accuracy: pos.coords.accuracy || 15
+                accuracy: pos.accuracy || 15
             });
+            triggerHaptic('success');
             showToast("Harika! Konumunuz başarıyla alındı.", "success");
-        },
-        (err) => {
+        })
+        .catch((err) => {
             console.warn("Permission modal retry failed:", err);
             if (btn) {
                 btn.disabled = false;
                 btn.innerHTML = "🔄 Tekrar Dene";
             }
             if (alertBox) {
-                alertBox.innerHTML = "❌ <strong>İzin Hâlâ Kapalı:</strong> Lütfen yukarıdaki adımları tarayıcının adres çubuğundan tamamlayıp tekrar 'Tekrar Dene' butonuna dokunun.";
+                alertBox.innerHTML = "❌ <strong>İzin Hâlâ Kapalı:</strong> Lütfen cihaz/tarayıcı ayarlarından konum iznini verip tekrar 'Tekrar Dene' butonuna dokunun.";
                 alertBox.classList.remove('hidden');
             }
             showToast("Konum izni henüz verilmedi.", "warning");
-        },
-        {
-            enableHighAccuracy: true,
-            timeout: 10000,
-            maximumAge: 0
-        }
-    );
+        });
 }
 window.requestLocationFromPermissionModal = requestLocationFromPermissionModal;
 
@@ -1904,23 +1888,7 @@ export function openPlaceModal(place = null, prefill = null) {
  * Resolve current device coordinates using Capacitor Geolocation (if present) or Browser GPS API
  */
 async function requestDeviceGpsCoords() {
-    const capGeo = window.Capacitor?.Plugins?.Geolocation;
-    if (capGeo && typeof capGeo.getCurrentPosition === 'function') {
-        const pos = await capGeo.getCurrentPosition({ enableHighAccuracy: true, timeout: 10000 });
-        return { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy };
-    }
-
-    if (!navigator.geolocation) {
-        throw new Error('Bu cihazda konum servisi desteklenmiyor.');
-    }
-
-    return new Promise((resolve, reject) => {
-        navigator.geolocation.getCurrentPosition(
-            (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy }),
-            (err) => reject(err),
-            { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 }
-        );
-    });
+    return await getCurrentPositionNative({ enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 });
 }
 
 async function reverseGeocodePoint(lat, lng) {

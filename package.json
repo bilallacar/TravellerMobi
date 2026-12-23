@@ -1,6 +1,6 @@
 {
   "name": "travellermobi",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "TravellerMobi - Offline-first Şehir Rehberi, Harita & Seyahat Asistanı",
   "private": true,
   "type": "module",
@@ -12,8 +12,14 @@
   },
   "dependencies": {
     "@capacitor/android": "^6.2.0",
+    "@capacitor/app": "^6.0.2",
     "@capacitor/core": "^6.2.0",
-    "@capacitor/ios": "^6.2.0"
+    "@capacitor/geolocation": "^6.1.0",
+    "@capacitor/haptics": "^6.0.2",
+    "@capacitor/ios": "^6.2.0",
+    "@capacitor/keyboard": "^6.0.3",
+    "@capacitor/share": "^6.0.3",
+    "@capacitor/status-bar": "^6.0.2"
   },
   "devDependencies": {
     "@capacitor/cli": "^6.2.0"

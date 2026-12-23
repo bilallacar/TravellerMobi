@@ -1,6 +1,6 @@
 // sw.js - Service Worker for TravellerMobi PWA
 
-const CACHE_NAME = 'travellermobi-v1.6.0';
+const CACHE_NAME = 'travellermobi-v1.6.1';
 
 const STATIC_ASSETS = [
     './',
@@ -33,7 +33,8 @@ const STATIC_ASSETS = [
     './js/modules/reservations.js',
     './js/modules/explore.js',
     './js/modules/analytics.js',
-    './js/modules/legal.js'
+    './js/modules/legal.js',
+    './js/modules/native.js'
 ];
 
 // Server-rendered & dynamic paths that must NEVER be hijacked by the SPA shell

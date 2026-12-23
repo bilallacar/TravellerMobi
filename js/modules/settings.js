@@ -193,13 +193,15 @@ export function initSettingsEvents() {
     const themeLight = document.getElementById('btn-theme-light');
     if (themeDark && themeLight) {
         themeDark.addEventListener('click', () => {
-            document.body.className = 'dark-theme';
+            document.body.classList.remove('light-theme');
+            document.body.classList.add('dark-theme');
             savePreferences(config.defaultCurrency, 'dark');
             window.dispatchEvent(new CustomEvent('theme-changed', { detail: { theme: 'dark' } }));
             loadSettingsForm();
         });
         themeLight.addEventListener('click', () => {
-            document.body.className = 'light-theme';
+            document.body.classList.remove('dark-theme');
+            document.body.classList.add('light-theme');
             savePreferences(config.defaultCurrency, 'light');
             window.dispatchEvent(new CustomEvent('theme-changed', { detail: { theme: 'light' } }));
             loadSettingsForm();

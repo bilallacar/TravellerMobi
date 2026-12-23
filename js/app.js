@@ -1,9 +1,10 @@
 // js/app.js - Main Application Orchestrator and SPA UI Controller
 
-import { isConfigured, config, savePreferences } from '../config.js';
+import { isConfigured, isNativeApp, config, savePreferences } from '../config.js';
 import * as db from '../db.js';
 import { state } from './state.js';
 import { showToast } from './utils.js';
+import { initNativeShell, syncNativeStatusBar } from './modules/native.js';
 
 // Import View Modules
 import { initAuthEvents, renderApprovalPending, checkResetPasswordMode, syncAuthNetworkUI, syncAuthTabFromHash } from './modules/auth.js';
@@ -34,7 +35,9 @@ function syncGlobalOfflineBanner() {
 // Theme UI Synchronizer
 function syncThemeUI(theme) {
     const isLight = theme === 'light';
-    document.body.className = isLight ? 'light-theme' : 'dark-theme';
+    document.body.classList.toggle('light-theme', isLight);
+    document.body.classList.toggle('dark-theme', !isLight);
+    syncNativeStatusBar(theme);
 
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
@@ -576,6 +579,7 @@ async function fetchExchangeRates() {
 // Global Event Listeners
 document.addEventListener('DOMContentLoaded', () => {
     syncThemeUI(config.theme);
+    initNativeShell(config.theme);
 
     const handleQuickThemeToggle = () => {
         const nextTheme = config.theme === 'light' ? 'dark' : 'light';
@@ -719,9 +723,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
     fetchExchangeRates();
 
-    // PWA Install Prompt & Service Worker Registration (Avoid showing over unset privacy banner)
+    // PWA Install Prompt & Service Worker Registration (Skipped inside Capacitor native shell)
     let deferredInstallPrompt = null;
     const maybeShowPwaInstallBanner = () => {
+        if (isNativeApp()) return;
         if (!deferredInstallPrompt) return;
         if (getAnalyticsConsent() === 'unset') return;
         const banner = document.getElementById('pwa-install-banner');
@@ -729,6 +734,7 @@ document.addEventListener('DOMContentLoaded', () => {
     };
     window.addEventListener('beforeinstallprompt', (e) => {
         e.preventDefault();
+        if (isNativeApp()) return;
         deferredInstallPrompt = e;
         setTimeout(maybeShowPwaInstallBanner, 4000);
     });
@@ -774,7 +780,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    if ('serviceWorker' in navigator) {
+    if ('serviceWorker' in navigator && !isNativeApp()) {
         navigator.serviceWorker.register('./sw.js').then((reg) => {
             console.log('[PWA] Service Worker registered with scope:', reg.scope);
         }).catch((err) => {

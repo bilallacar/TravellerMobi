@@ -4,7 +4,7 @@
 // deterministic linter (HTML/XSS, dates, unverified stats, long blocks, location), claims cross-check,
 // published-only internal link validator, schema retry, diff summary, and critical publish lock.
 
-import { config, saveGeminiConfig } from '../../config.js';
+import { config, saveGeminiConfig, getApiUrl } from '../../config.js';
 import * as db from '../../db.js';
 import { state } from '../state.js';
 import { showToast, escapeHtml, compressImage } from '../utils.js';
@@ -607,7 +607,7 @@ async function callBlogAgentBackendOrFallback({ topicOrSource, mode, tone, lengt
     // 1. Always prefer the server-side admin proxy (/api/admin-blog-agent)
     if (token) {
         try {
-            const res = await fetch('/api/admin-blog-agent', {
+            const res = await fetch(getApiUrl('/api/admin-blog-agent'), {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',

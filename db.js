@@ -1,6 +1,6 @@
 // db.js - Supabase CDN wrapper and Offline Synchronization Queue
 
-import { config } from './config.js';
+import { config, getApiUrl } from './config.js';
 
 // Load Supabase JS Client via ESM CDN
 // Note: We use dynamic import so it doesn't block loading if offline, or if config is missing.
@@ -2300,7 +2300,7 @@ export async function deleteBlogPost(postId) {
 export async function incrementBlogPostView(slug) {
     if (!slug || !hasInternet()) return;
     try {
-        const res = await fetch('/api/track', {
+        const res = await fetch(getApiUrl('/api/track'), {
             method: 'POST',
             keepalive: true,
             headers: { 'Content-Type': 'application/json' },
@@ -2435,7 +2435,7 @@ export async function recordSiteVisit(payload) {
         const headers = { 'Content-Type': 'application/json' };
         if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
 
-        const res = await fetch('/api/track', {
+        const res = await fetch(getApiUrl('/api/track'), {
             method: 'POST',
             keepalive: !!payload._keepalive,
             headers,

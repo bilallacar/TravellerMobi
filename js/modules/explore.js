@@ -1,9 +1,11 @@
 // js/modules/explore.js - Public Discover View (Manual Blog Posts + Automatic Travel News)
 
 import * as db from '../../db.js';
+import { getApiUrl } from '../../config.js';
 import { state } from '../state.js';
 import { showToast, escapeHtml } from '../utils.js';
 import { trackEvent, startReadingSession, trackSearchQuery, trackAuthCtaClick } from './analytics.js';
+import { shareNative } from './native.js';
 
 const NEWS_CACHE_KEY = 'travellermobi_travel_news_cache_v2';
 const NEWS_CACHE_TTL_MS = 10 * 60 * 1000; // 10 min client cache
@@ -108,7 +110,7 @@ export async function fetchAutomaticTravelNews(forceRefresh = false) {
 
     try {
         const cacheBust = forceRefresh ? `&t=${Date.now()}` : '';
-        const res = await fetch(`/api/travel-news?limit=24${cacheBust}`, {
+        const res = await fetch(getApiUrl(`/api/travel-news?limit=24${cacheBust}`), {
             cache: forceRefresh ? 'no-store' : 'default'
         });
 
@@ -692,12 +694,10 @@ export async function loadBlogPostDetailView(hash) {
     const shareBtn = document.getElementById('btn-share-blog-post');
     if (shareBtn) {
         shareBtn.addEventListener('click', async () => {
-            const shareUrl = `${window.location.origin}/blog/${encodeURIComponent(post.slug)}`;
+            const shareUrl = `https://traveller-mobi.vercel.app/blog/${encodeURIComponent(post.slug)}`;
             try {
-                if (navigator.share) {
-                    await navigator.share({ title: post.title, text: post.summary || post.title, url: shareUrl });
-                } else {
-                    await navigator.clipboard.writeText(shareUrl);
+                const res = await shareNative({ title: post.title, text: post.summary || post.title, url: shareUrl });
+                if (res?.method === 'clipboard') {
                     showToast('Yazı bağlantısı panoya kopyalandı!', 'success');
                 }
             } catch (_) {}

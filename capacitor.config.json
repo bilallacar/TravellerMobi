@@ -3,9 +3,30 @@
   "appName": "TravellerMobi",
   "webDir": "www",
   "server": {
-    "androidScheme": "https"
+    "androidScheme": "https",
+    "iosScheme": "capacitor",
+    "allowNavigation": [
+      "traveller-mobi.vercel.app",
+      "*.supabase.co"
+    ]
+  },
+  "ios": {
+    "scheme": "TravellerMobi",
+    "contentInset": "automatic",
+    "scrollEnabled": true
   },
   "android": {
     "allowMixedContent": false
+  },
+  "plugins": {
+    "Keyboard": {
+      "resize": "body",
+      "resizeOnFullScreen": true
+    },
+    "StatusBar": {
+      "overlaysWebView": false,
+      "style": "LIGHT",
+      "backgroundColor": "#ffffff"
+    }
   }
 }

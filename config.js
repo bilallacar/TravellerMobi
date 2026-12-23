@@ -1,4 +1,4 @@
-// config.js - Configuration state for Supabase API, Gemini AI and user settings
+// config.js - Configuration state for Supabase API, Gemini AI, Native Capacitor bridge and user settings
 
 export const config = {
     supabaseUrl: 'https://pbfriozhmtyspfzgnkkq.supabase.co',
@@ -10,6 +10,31 @@ export const config = {
     geminiModel: localStorage.getItem('gemini_model') || 'gemini-2.5-flash',
     geminiAutoApply: localStorage.getItem('gemini_auto_apply') === 'true'
 };
+
+/**
+ * Returns true when running inside Capacitor iOS/Android native shell
+ */
+export function isNativeApp() {
+    if (typeof window === 'undefined') return false;
+    if (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function') {
+        try {
+            return !!window.Capacitor.isNativePlatform();
+        } catch (_) {}
+    }
+    const proto = window.location?.protocol || '';
+    return proto === 'capacitor:' || proto === 'ionic:';
+}
+
+/**
+ * Resolves relative /api/... paths to full Vercel backend URL when running inside Capacitor native shell
+ */
+export function getApiUrl(path) {
+    const cleanPath = String(path || '').startsWith('/') ? path : `/${path}`;
+    if (isNativeApp()) {
+        return `${config.appPublicUrl.replace(/\/+$/, '')}${cleanPath}`;
+    }
+    return cleanPath;
+}
 
 /**
  * Save user app settings and preferences
