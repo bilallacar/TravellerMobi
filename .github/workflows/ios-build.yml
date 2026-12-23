@@ -1,4 +1,4 @@
-name: Build iOS App (Capacitor Cloud macOS)
+name: Build iOS App (Capacitor Cloud macOS & Appetize)
 
 on:
   workflow_dispatch:
@@ -7,7 +7,8 @@ on:
       - 'ios-v*'
 
 jobs:
-  build-ios:
+  build-ios-simulator:
+    name: Build iOS Simulator (Appetize.io Ready)
     runs-on: macos-latest
 
     steps:
@@ -27,6 +28,12 @@ jobs:
 
       - name: Initialize Capacitor iOS platform
         run: npx cap add ios
+
+      - name: Apply TravellerMobi App Icon (1024x1024)
+        run: |
+          if [ -f "icons/icon-512.png" ]; then
+            sips -z 1024 1024 icons/icon-512.png --out ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png
+          fi
 
       - name: Configure iOS Info.plist (Turkish Privacy Strings & Deep Link Scheme)
         run: |
@@ -56,23 +63,30 @@ jobs:
       - name: Sync Capacitor iOS project & CocoaPods
         run: npx cap sync ios
 
-      - name: Verify Unsigned iOS Release Build (Xcode)
+      - name: Build iOS Simulator App (Appetize.io Compatible)
         run: |
           cd ios/App
           xcodebuild \
             -workspace App.xcworkspace \
             -scheme App \
             -configuration Release \
-            -sdk iphoneos \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build \
+            ONLY_ACTIVE_ARCH=NO \
             CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
             clean build
 
-      - name: Upload Unsigned iOS .app Artifact (Build Verification)
+      - name: Prepare Appetize-Ready Bundle Folder (App.app at ZIP root)
+        run: |
+          rm -rf dist-ios-sim
+          mkdir -p dist-ios-sim
+          cp -R ios/App/build/Build/Products/Release-iphonesimulator/App.app dist-ios-sim/App.app
+          ls -la dist-ios-sim/App.app
+
+      - name: Upload Appetize.io Ready iOS Simulator ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: TravellerMobi-ios-unsigned-app
-          path: ios/App/build/Build/Products/Release-iphoneos/App.app
+          name: TravellerMobi-ios-simulator
+          path: dist-ios-sim
           if-no-files-found: error
