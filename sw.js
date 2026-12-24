@@ -1,6 +1,6 @@
 // sw.js - Service Worker for TravellerMobi PWA
 
-const CACHE_NAME = 'travellermobi-v1.6.1';
+const CACHE_NAME = 'travellermobi-v1.6.2';
 
 const STATIC_ASSETS = [
     './',

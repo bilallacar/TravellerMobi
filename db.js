@@ -1485,6 +1485,58 @@ export async function updateProfileStatus(profileId, status) {
     return data;
 }
 
+export async function updateProfilePlan(profileId, plan) {
+    const normalizedPlan = plan === 'pro' ? 'pro' : 'free';
+    const client = await getSupabase();
+    if (!client) throw new Error('Sunucuya ulaşılamadı.');
+    const { data, error } = await client
+        .from('profiles')
+        .update({ plan: normalizedPlan })
+        .eq('id', profileId)
+        .select('*, role:roles(name)')
+        .maybeSingle();
+    if (error) throw error;
+    return data;
+}
+
+export async function scanReceiptServer({ imageBase64, mimeType, categories = [] }) {
+    if (!hasInternet()) {
+        const err = new Error('Fiş tarama için aktif internet bağlantısı gereklidir.');
+        err.errorCode = 'OFFLINE';
+        throw err;
+    }
+    const token = await getAccessToken();
+    if (!token) {
+        const err = new Error('Oturum doğrulanamadı. Lütfen yeniden giriş yapın.');
+        err.errorCode = 'UNAUTHORIZED';
+        throw err;
+    }
+
+    const res = await fetch(getApiUrl('/api/scan-receipt'), {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({
+            imageBase64,
+            mimeType,
+            categories
+        })
+    });
+
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok || !payload?.ok) {
+        const err = new Error(payload?.error || `Sunucu fiş tarama hatası (${res.status})`);
+        err.status = res.status;
+        err.errorCode = payload?.errorCode || 'SERVER_ERROR';
+        err.quota = payload?.quota || null;
+        throw err;
+    }
+
+    return payload;
+}
+
 /* ==========================================================================
    DYNAMIC CATEGORIES API
    ========================================================================== */

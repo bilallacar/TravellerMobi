@@ -21,6 +21,32 @@ export async function loadSettingsForm() {
     const consentToggle = document.getElementById('settings-analytics-consent-toggle');
     if (consentToggle) consentToggle.checked = hasAnalyticsConsent();
 
+    // Render active subscription tier
+    const planBadge = document.getElementById('settings-plan-badge');
+    const planDesc = document.getElementById('settings-plan-desc');
+    const isProActive = Boolean(
+        state.isAdmin ||
+        (state.userProfile?.plan === 'pro' &&
+            (!state.userProfile.plan_expires_at || new Date(state.userProfile.plan_expires_at) > new Date()))
+    );
+    if (planBadge) {
+        if (state.isAdmin) {
+            planBadge.className = 'plan-badge-pro';
+            planBadge.textContent = 'TravellerMobi Pro (Yönetici)';
+        } else if (isProActive) {
+            planBadge.className = 'plan-badge-pro';
+            planBadge.textContent = 'TravellerMobi Pro';
+        } else {
+            planBadge.className = 'plan-badge-free';
+            planBadge.textContent = 'Ücretsiz (Free)';
+        }
+    }
+    if (planDesc) {
+        planDesc.textContent = isProActive
+            ? 'Pro paketiniz aktif. Masraf eklerken kendi API anahtarınıza ihtiyaç duymadan sunucu destekli AI fiş/fatura taramayı kullanabilirsiniz.'
+            : 'Ücretsiz pakettesiniz. Temel tüm seyahat özellikleri açıktır; fiş/fatura tarama kendi Mobi AI API anahtarınızla çalışır. Kota veya anahtar hatasında Pro sürüme geçiş yapabilirsiniz.';
+    }
+
     // Highlights active theme button style
     const isDark = config.theme === 'dark';
     

@@ -21,8 +21,18 @@ create table if not exists public.profiles (
   id uuid references auth.users on delete cascade primary key,
   email text not null,
   status text default 'pending' not null,
+  plan text default 'free' not null check (plan in ('free', 'pro')),
+  plan_expires_at timestamp with time zone,
   role_id uuid references public.roles,
   created_at timestamp with time zone default timezone('utc'::text, now()) not null
+);
+
+create table if not exists public.ai_usage_monthly (
+  user_id uuid references auth.users on delete cascade not null,
+  month_key text not null,
+  receipt_scans integer default 0 not null check (receipt_scans >= 0),
+  updated_at timestamp with time zone default timezone('utc'::text, now()) not null,
+  primary key (user_id, month_key)
 );
 
 -- 2. Kategoriler
@@ -225,8 +235,9 @@ alter table public.blog_posts enable row level security;
 alter table public.news_sources enable row level security;
 alter table public.site_visitors enable row level security;
 alter table public.site_events enable row level security;
+alter table public.ai_usage_monthly enable row level security;
 
-revoke insert, update, delete on public.site_visitors, public.site_events from anon, authenticated;
+revoke insert, update, delete on public.site_visitors, public.site_events, public.ai_usage_monthly from anon, authenticated;
 
 -- 8. Storage Buckets
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)

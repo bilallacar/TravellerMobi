@@ -1322,7 +1322,7 @@ export function renderAdminUsers(profiles) {
     if (!listEl) return;
 
     if (profiles.length === 0) {
-        listEl.innerHTML = `<tr><td colspan="4" class="text-center text-muted">Kayıtlı üye bulunmamaktadır.</td></tr>`;
+        listEl.innerHTML = `<tr><td colspan="5" class="text-center text-muted">Kayıtlı üye bulunmamaktadır.</td></tr>`;
         return;
     }
 
@@ -1338,6 +1338,13 @@ export function renderAdminUsers(profiles) {
 
         const isSelf = profile.id === state.activeUser?.id;
         const isAdminProfile = profile.role?.name === 'admin';
+        const isProPlan = (profile.plan || 'free') === 'pro';
+        const planBadge = isAdminProfile
+            ? '<span class="plan-badge-pro">Pro (Yönetici)</span>'
+            : (isProPlan
+                ? '<span class="plan-badge-pro">Pro</span>'
+                : '<span class="plan-badge-free">Free</span>');
+        const nextPlan = isProPlan ? 'free' : 'pro';
 
         return `
             <tr>
@@ -1347,9 +1354,15 @@ export function renderAdminUsers(profiles) {
                 </td>
                 <td>${formatDate(profile.created_at)}</td>
                 <td>${statusBadge}</td>
+                <td>${planBadge}</td>
                 <td>
-                    ${isSelf ? '<span class="text-muted">Aktif Oturum</span>' : `
-                        <div style="display:flex; gap:8px;">
+                    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                        ${!isAdminProfile ? `
+                            <button class="btn btn-secondary btn-sm btn-toggle-user-plan" data-id="${profile.id}" data-next-plan="${nextPlan}" style="padding: 6px 12px;">
+                                ${isProPlan ? 'Free Yap' : 'Pro Yap'}
+                            </button>
+                        ` : ''}
+                        ${isSelf ? '<span class="text-muted text-xs">Aktif Oturum</span>' : `
                             ${profile.status !== 'approved' ? `
                                 <button class="btn btn-secondary btn-sm btn-approve-user" data-id="${profile.id}" style="background-color: var(--color-success-light); color: var(--color-success); padding: 6px 12px;">
                                     Onayla
@@ -1360,12 +1373,32 @@ export function renderAdminUsers(profiles) {
                                     Reddet
                                 </button>
                             ` : ''}
-                        </div>
-                    `}
+                        `}
+                    </div>
                 </td>
             </tr>
         `;
     }).join('');
+
+    document.querySelectorAll('.btn-toggle-user-plan').forEach(btn => {
+        btn.addEventListener('click', async () => {
+            if (btn.disabled) return;
+            const id = btn.getAttribute('data-id');
+            const nextPlan = btn.getAttribute('data-next-plan') === 'pro' ? 'pro' : 'free';
+            btn.disabled = true;
+            try {
+                await db.updateProfilePlan(id, nextPlan);
+                showToast(
+                    nextPlan === 'pro' ? 'Üye TravellerMobi Pro paketine yükseltildi' : 'Üye Free pakete geçirildi',
+                    'success'
+                );
+                await loadAdminUsers();
+            } catch (err) {
+                btn.disabled = false;
+                showToast('Paket güncellenemedi (v5 SQL migrasyonu kurulu mu?): ' + err.message, 'danger');
+            }
+        });
+    });
 
     document.querySelectorAll('.btn-approve-user').forEach(btn => {
         btn.addEventListener('click', async () => {

@@ -11,7 +11,7 @@ import { initAuthEvents, renderApprovalPending, checkResetPasswordMode, syncAuth
 import { initSettingsEvents, loadSettingsForm } from './modules/settings.js';
 import { initTripsEvents, loadTripsData, renderParticipantTags } from './modules/trips.js';
 import { initReservationEvents } from './modules/reservations.js';
-import { initExpensesEvents, loadExpensesData, updateExpenseFormParticipants } from './modules/expenses.js';
+import { initExpensesEvents, loadExpensesData, updateExpenseFormParticipants, resetReceiptScannerUI } from './modules/expenses.js';
 import { initJournalEvents, loadJournalData } from './modules/journal.js';
 import { initDashboardEvents, loadDashboardData, renderDashboard } from './modules/dashboard.js';
 import { loadAdminData, initAdminEvents, clearAdminViewState } from './modules/admin.js';
@@ -498,6 +498,7 @@ function setupModal(triggerId, modalId, closeId) {
                     select.value = state.activeTripId;
                 }
                 updateExpenseFormParticipants(state.activeTripId || (select ? select.value : null));
+                resetReceiptScannerUI();
             }
             if (modalId === 'memory-modal' && state.activeTripId) {
                 const select = document.getElementById('memory-trip-id');

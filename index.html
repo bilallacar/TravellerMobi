@@ -1374,6 +1374,61 @@
                                 <h2 id="expense-modal-title">Yeni Masraf Ekle</h2>
                                 <button class="btn-close-modal" id="btn-close-expense-modal">&times;</button>
                             </div>
+
+                            <!-- AI Receipt / Invoice Scanner Box -->
+                            <div id="expense-receipt-scanner-box" class="expense-receipt-box">
+                                <div class="expense-receipt-header">
+                                    <div class="expense-receipt-title">
+                                        <i data-lucide="scan-line" style="width:15px;height:15px;"></i>
+                                        <span>Fiş / Fatura Tara</span>
+                                    </div>
+                                    <span id="expense-receipt-plan-badge" class="plan-badge-free">Ücretsiz · Kendi API</span>
+                                </div>
+                                <p id="expense-receipt-hint" class="expense-receipt-hint">
+                                    Fiş veya fatura fotoğrafı seçin; tutar, para birimi, tarih ve kategori alanları otomatik dolsun. Fotoğraf sunucuda saklanmaz.
+                                </p>
+                                <div class="expense-receipt-actions">
+                                    <input type="file" id="expense-receipt-camera-input" accept="image/*" capture="environment" class="hidden">
+                                    <input type="file" id="expense-receipt-gallery-input" accept="image/*" class="hidden">
+                                    <button type="button" id="btn-expense-scan-camera" class="btn btn-secondary btn-sm">
+                                        <i data-lucide="camera"></i> Kameradan Çek
+                                    </button>
+                                    <button type="button" id="btn-expense-scan-gallery" class="btn btn-secondary btn-sm">
+                                        <i data-lucide="image"></i> Galeriden Seç
+                                    </button>
+                                </div>
+                                <div id="expense-receipt-status" class="expense-receipt-status hidden"></div>
+
+                                <!-- Pro Upgrade Banner (shown on Free tier when API key is missing or fails/hits quota) -->
+                                <div id="expense-pro-upgrade-banner" class="expense-pro-upgrade-banner hidden" role="alert">
+                                    <div class="expense-pro-upgrade-top">
+                                        <span class="plan-badge-pro">TravellerMobi Pro</span>
+                                        <strong id="expense-pro-upgrade-title">Üst Sürümle Sorunsuz AI Fiş Tarama</strong>
+                                    </div>
+                                    <p id="expense-pro-upgrade-desc" class="expense-pro-upgrade-desc">
+                                        Ücretsiz pakette fiş tarama kendi Mobi AI API anahtarınızla sınırlıdır. API anahtarı veya kota hatası yaşamadan tek tıkla fiş okutmak için TravellerMobi Pro'ya geçebilirsiniz.
+                                    </p>
+                                    <div id="expense-pro-upgrade-details" class="expense-pro-upgrade-details hidden">
+                                        <ul>
+                                            <li>Kendi API anahtarı kurmadan anında kamera/galeri fiş okuma</li>
+                                            <li>Aylık 150 fiş/fatura tarama adil kullanım kotası</li>
+                                            <li>Çoklu döviz, tarih ve kategori otomatik eşleştirme</li>
+                                        </ul>
+                                        <p class="text-xs text-muted" style="margin:6px 0 0;">
+                                            Pro abonelik geçişi için uygulama içi paket açılışı veya yönetici tanımlaması kullanılabilir.
+                                        </p>
+                                    </div>
+                                    <div class="expense-pro-upgrade-actions">
+                                        <button type="button" id="btn-expense-pro-info" class="btn btn-primary btn-sm">
+                                            <i data-lucide="sparkles"></i> Pro Avantajlarını Gör
+                                        </button>
+                                        <button type="button" id="btn-expense-goto-ai-settings" class="btn btn-secondary btn-sm">
+                                            <i data-lucide="key-round"></i> Kendi API Anahtarımı Ekle
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
                             <form id="expense-form">
                                 <input type="hidden" id="expense-id">
                                 <div class="form-group">
@@ -1572,6 +1627,21 @@
                     <h1>Ayarlar</h1>
 
                     <div class="settings-grid">
+                        <!-- Subscription Plan Status Card -->
+                        <div class="card glass" id="settings-plan-card">
+                            <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:8px;">
+                                <h3 style="margin:0;"><i data-lucide="crown" style="width:16px;height:16px;vertical-align:-2px;margin-right:6px;"></i> Üyelik Paketi</h3>
+                                <span id="settings-plan-badge" class="plan-badge-free">Ücretsiz (Free)</span>
+                            </div>
+                            <p id="settings-plan-desc" class="text-sm text-muted" style="margin: 6px 0 10px;">
+                                Ücretsiz pakette tüm temel seyahat, harita, masraf ve anı özellikleri açıktır. AI fiş tarama kendi Mobi AI API anahtarınızla çalışır.
+                            </p>
+                            <ul id="settings-plan-features" class="settings-plan-features">
+                                <li><strong>Ücretsiz (Free):</strong> Sınırsız rota, masraf, anı + kendi API anahtarınızla AI fiş tarama</li>
+                                <li><strong>TravellerMobi Pro:</strong> API anahtarı gerekmeden sunucu destekli AI fiş tarama (aylık 150 fiş)</li>
+                            </ul>
+                        </div>
+
                         <!-- System Settings -->
                         <div class="card glass">
                             <h3><i data-lucide="sliders" style="width:16px;height:16px;vertical-align:-2px;margin-right:6px;"></i> Uygulama Tercihleri</h3>
@@ -2088,6 +2158,7 @@
                                             <th>E-posta</th>
                                             <th>Kayıt Tarihi</th>
                                             <th>Durum</th>
+                                            <th>Paket</th>
                                             <th>İşlemler</th>
                                         </tr>
                                     </thead>

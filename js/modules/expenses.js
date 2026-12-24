@@ -3,8 +3,382 @@
 import { state } from '../state.js';
 import { config } from '../../config.js';
 import * as db from '../../db.js';
-import { showToast, convertCurrency, escapeHtml } from '../utils.js';
+import { showToast, convertCurrency, escapeHtml, compressImage } from '../utils.js';
 import { renderBalanceSheet } from './balance.js';
+import { triggerHaptic } from './native.js';
+
+const RECEIPT_ALLOWED_CURRENCIES = new Set(['EUR', 'USD', 'TRY', 'GBP', 'JPY']);
+
+function isActiveProOrAdmin() {
+    if (state.isAdmin) return true;
+    const profile = state.userProfile;
+    if (!profile || profile.plan !== 'pro') return false;
+    if (profile.plan_expires_at) {
+        const expTime = new Date(profile.plan_expires_at).getTime();
+        if (Number.isFinite(expTime) && expTime <= Date.now()) return false;
+    }
+    return true;
+}
+
+export function resetReceiptScannerUI() {
+    const badge = document.getElementById('expense-receipt-plan-badge');
+    const hint = document.getElementById('expense-receipt-hint');
+    const statusEl = document.getElementById('expense-receipt-status');
+    const upgradeBanner = document.getElementById('expense-pro-upgrade-banner');
+    const upgradeDetails = document.getElementById('expense-pro-upgrade-details');
+    const camInput = document.getElementById('expense-receipt-camera-input');
+    const galInput = document.getElementById('expense-receipt-gallery-input');
+    const camBtn = document.getElementById('btn-expense-scan-camera');
+    const galBtn = document.getElementById('btn-expense-scan-gallery');
+
+    const proActive = isActiveProOrAdmin();
+    if (badge) {
+        badge.className = proActive ? 'plan-badge-pro' : 'plan-badge-free';
+        badge.textContent = state.isAdmin ? 'Pro AI (Yönetici)' : (proActive ? 'Pro AI' : 'Ücretsiz · Kendi API');
+    }
+    if (hint) {
+        hint.textContent = proActive
+            ? 'Pro AI aktif: Fiş veya fatura fotoğrafı seçin; tutar, para birimi, tarih ve kategori otomatik dolsun. Fotoğraf sunucuda saklanmaz.'
+            : 'Ücretsiz pakette kendi Mobi AI API anahtarınızla fiş/fatura okutabilirsiniz. Fotoğraf sunucuda saklanmaz.';
+    }
+    if (statusEl) {
+        statusEl.textContent = '';
+        statusEl.className = 'expense-receipt-status hidden';
+    }
+    if (upgradeBanner) upgradeBanner.classList.add('hidden');
+    if (upgradeDetails) upgradeDetails.classList.add('hidden');
+    if (camInput) camInput.value = '';
+    if (galInput) galInput.value = '';
+    if (camBtn) camBtn.disabled = false;
+    if (galBtn) galBtn.disabled = false;
+}
+
+function setReceiptStatus(message, type = 'info') {
+    const statusEl = document.getElementById('expense-receipt-status');
+    if (!statusEl) return;
+    if (!message) {
+        statusEl.textContent = '';
+        statusEl.className = 'expense-receipt-status hidden';
+        return;
+    }
+    statusEl.textContent = message;
+    statusEl.className = `expense-receipt-status is-${type}`;
+}
+
+function showProUpgradeBanner(title, description) {
+    const banner = document.getElementById('expense-pro-upgrade-banner');
+    const titleEl = document.getElementById('expense-pro-upgrade-title');
+    const descEl = document.getElementById('expense-pro-upgrade-desc');
+    if (!banner) return;
+    if (titleEl && title) titleEl.textContent = title;
+    if (descEl && description) descEl.textContent = description;
+    banner.classList.remove('hidden');
+    if (window.lucide) window.lucide.createIcons();
+}
+
+function fileToBase64Payload(file) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+            const dataUrl = String(reader.result || '');
+            const idx = dataUrl.indexOf(',');
+            if (idx === -1) {
+                reject(new Error('Görsel okunamadı.'));
+                return;
+            }
+            const header = dataUrl.slice(0, idx);
+            const mimeMatch = header.match(/data:([^;]+);base64/i);
+            resolve({
+                mimeType: (mimeMatch ? mimeMatch[1] : (file.type || 'image/jpeg')).toLowerCase(),
+                imageBase64: dataUrl.slice(idx + 1)
+            });
+        };
+        reader.onerror = () => reject(new Error('Görsel dosyası okunamadı.'));
+        reader.readAsDataURL(file);
+    });
+}
+
+function normalizeClientReceiptData(raw, categoryNames) {
+    const obj = (raw && typeof raw === 'object') ? raw : {};
+    let amount = Number(obj.amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+        const cleaned = String(obj.amount ?? '').replace(/[^\d.,]/g, '').replace(',', '.');
+        amount = Number(cleaned);
+    }
+    amount = (Number.isFinite(amount) && amount > 0) ? Math.round(amount * 100) / 100 : null;
+
+    let currency = String(obj.currency || '').trim().toUpperCase();
+    if (currency === 'TL' || currency === '₺') currency = 'TRY';
+    if (currency === '€') currency = 'EUR';
+    if (currency === '$') currency = 'USD';
+    if (currency === '£') currency = 'GBP';
+    if (currency === '¥') currency = 'JPY';
+    if (!RECEIPT_ALLOWED_CURRENCIES.has(currency)) currency = '';
+
+    let date = String(obj.date || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) date = '';
+
+    const merchant = String(obj.merchant || '').trim().slice(0, 80);
+    const title = String(obj.title || merchant || '').trim().slice(0, 120);
+    const items_summary = String(obj.items_summary || '').trim().slice(0, 180);
+
+    let category = String(obj.category || '').trim();
+    if (Array.isArray(categoryNames) && categoryNames.length > 0 && category) {
+        const lower = category.toLocaleLowerCase('tr-TR');
+        const exact = categoryNames.find(c => c.toLocaleLowerCase('tr-TR') === lower);
+        const partial = exact || categoryNames.find(c => {
+            const cl = c.toLocaleLowerCase('tr-TR');
+            return cl.includes(lower) || lower.includes(cl);
+        });
+        category = partial || '';
+    }
+
+    return {
+        is_receipt: obj.is_receipt !== false,
+        title,
+        merchant,
+        amount,
+        currency,
+        category,
+        date,
+        items_summary,
+        confidence: String(obj.confidence || 'medium').toLowerCase()
+    };
+}
+
+async function scanReceiptWithOwnGeminiKey({ imageBase64, mimeType, categoryNames }) {
+    const apiKey = (config.geminiApiKey || '').trim();
+    if (!apiKey) {
+        const err = new Error('API anahtarı tanımlı değil.');
+        err.reason = 'MISSING_KEY';
+        throw err;
+    }
+
+    const model = config.geminiModel || 'gemini-2.5-flash';
+    const safeCategories = categoryNames.length > 0
+        ? categoryNames.slice(0, 20).join(', ')
+        : 'Yemek, Konaklama, Ulaşım, Aktivite, Alışveriş, Diğer';
+
+    const prompt = [
+        'Sen bir seyahat masraf fişi/faturası ayrıştırma uzmanısın.',
+        'Görseldeki fiş, fatura, restoran adisyonu veya ödeme makbuzundan aşağıdaki bilgileri çıkar ve YALNIZCA geçerli bir JSON objesi döndür:',
+        '{',
+        '  "is_receipt": true,',
+        '  "title": "Kısa ve net harcama açıklaması (Türkçe)",',
+        '  "merchant": "İşletme / mekan adı",',
+        '  "amount": 125.50,',
+        '  "currency": "TRY | EUR | USD | GBP | JPY (listede yoksa boş bırak)",',
+        `  "category": "Şu listeden en uygun tek kategori adını birebir seç: ${safeCategories}",`,
+        '  "date": "YYYY-MM-DD (okunamıyorsa boş string)",',
+        '  "items_summary": "Alınan ana kalemlerin 1 kısa satırlık özeti",',
+        '  "confidence": "high | medium | low"',
+        '}',
+        'Kurallar: amount mutlaka ödenecek GENEL TOPLAM olmalı. Görsel fiş değilse is_receipt: false döndür. JSON dışında metin ekleme.'
+    ].join('\n');
+
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            contents: [{
+                role: 'user',
+                parts: [
+                    { text: prompt },
+                    {
+                        inlineData: {
+                            mimeType: mimeType === 'image/jpg' ? 'image/jpeg' : mimeType,
+                            data: imageBase64
+                        }
+                    }
+                ]
+            }],
+            generationConfig: {
+                temperature: 0.1,
+                responseMimeType: 'application/json'
+            }
+        })
+    });
+
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+        const errMsg = payload?.error?.message || `Gemini API hatası (${response.status})`;
+        const err = new Error(errMsg);
+        err.httpStatus = response.status;
+        if (response.status === 429 || /quota|rate|resource_exhausted/i.test(errMsg)) {
+            err.reason = 'QUOTA_EXCEEDED';
+        } else if (response.status === 400 || response.status === 401 || response.status === 403 || /api key|permission|invalid/i.test(errMsg)) {
+            err.reason = 'INVALID_KEY';
+        } else {
+            err.reason = 'API_ERROR';
+        }
+        throw err;
+    }
+
+    const rawText = payload?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    if (!rawText) {
+        const err = new Error('Yapay zeka boş yanıt döndürdü.');
+        err.reason = 'EMPTY_RESPONSE';
+        throw err;
+    }
+
+    const cleaned = rawText
+        .replace(/^```json\s*/i, '')
+        .replace(/^```\s*/i, '')
+        .replace(/```$/i, '')
+        .trim();
+
+    return normalizeClientReceiptData(JSON.parse(cleaned), categoryNames);
+}
+
+function applyReceiptDataToForm(data, quota = null) {
+    if (!data || (data.is_receipt === false && !data.amount)) {
+        setReceiptStatus('Görselde okunabilir bir fiş veya tutar bulunamadı. Daha net ve aydınlık bir fotoğraf deneyin.', 'warning');
+        showToast('Fiş tutarı okunamadı, lütfen daha net bir fotoğraf deneyin.', 'warning');
+        return;
+    }
+
+    const titleEl = document.getElementById('expense-title');
+    const amountEl = document.getElementById('expense-amount');
+    const currencyEl = document.getElementById('expense-currency');
+    const categoryEl = document.getElementById('expense-category-id');
+    const dateEl = document.getElementById('expense-date');
+
+    if (titleEl && data.title) titleEl.value = data.title;
+    if (amountEl && typeof data.amount === 'number' && data.amount > 0) {
+        amountEl.value = data.amount.toFixed(2);
+    }
+    if (currencyEl && data.currency && RECEIPT_ALLOWED_CURRENCIES.has(data.currency)) {
+        currencyEl.value = data.currency;
+    }
+    if (dateEl && data.date && /^\d{4}-\d{2}-\d{2}$/.test(data.date)) {
+        dateEl.value = data.date;
+    }
+    if (categoryEl && data.category && Array.isArray(state.categoriesList)) {
+        const lower = data.category.toLocaleLowerCase('tr-TR');
+        const matched = state.categoriesList.find(c => c.name.toLocaleLowerCase('tr-TR') === lower)
+            || state.categoriesList.find(c => {
+                const cl = c.name.toLocaleLowerCase('tr-TR');
+                return cl.includes(lower) || lower.includes(cl);
+            });
+        if (matched) categoryEl.value = matched.id;
+    }
+
+    const summaryParts = ['Fiş okundu — alanlar dolduruldu, kontrol edip Kaydet\'e basın.'];
+    if (data.items_summary) summaryParts.push(`Özet: ${data.items_summary}`);
+    if (quota && typeof quota.remaining === 'number' && typeof quota.limit === 'number' && !state.isAdmin) {
+        summaryParts.push(`Kalan aylık Pro kota: ${quota.remaining}/${quota.limit}`);
+    }
+
+    setReceiptStatus(summaryParts.join(' · '), 'success');
+    triggerHaptic('success');
+    showToast('Fiş bilgileri otomatik dolduruldu!', 'success');
+}
+
+async function handleReceiptFileSelected(file) {
+    if (!file) return;
+
+    const upgradeBanner = document.getElementById('expense-pro-upgrade-banner');
+    const camBtn = document.getElementById('btn-expense-scan-camera');
+    const galBtn = document.getElementById('btn-expense-scan-gallery');
+    if (upgradeBanner) upgradeBanner.classList.add('hidden');
+
+    if (!db.hasInternet()) {
+        setReceiptStatus('Fiş tarama için aktif internet bağlantısı gereklidir.', 'warning');
+        showToast('İnternet bağlantısı olmadan AI fiş tarama çalışmaz.', 'warning');
+        return;
+    }
+
+    const proActive = isActiveProOrAdmin();
+    const ownKey = (config.geminiApiKey || '').trim();
+
+    if (!proActive && !ownKey) {
+        showProUpgradeBanner(
+            'Ücretsiz Pakette API Anahtarı Gerekli',
+            'Ücretsiz pakette fiş/fatura tarama yalnızca kendi Mobi AI (Gemini) API anahtarınızla çalışır. Anahtar veya kota sınırıyla uğraşmadan tek tıkla taramak için TravellerMobi Pro\'ya geçebilirsiniz.'
+        );
+        return;
+    }
+
+    if (camBtn) camBtn.disabled = true;
+    if (galBtn) galBtn.disabled = true;
+    setReceiptStatus('Fiş sıkıştırılıyor ve yapay zeka ile okunuyor...', 'loading');
+
+    try {
+        // Compress & strip EXIF metadata locally before sending
+        const compressed = await compressImage(file, 1280, 0.82, false);
+        const { imageBase64, mimeType } = await fileToBase64Payload(compressed);
+        const categoryNames = (state.categoriesList || []).map(c => c.name).filter(Boolean);
+
+        if (proActive) {
+            try {
+                const res = await db.scanReceiptServer({
+                    imageBase64,
+                    mimeType,
+                    categories: categoryNames
+                });
+                applyReceiptDataToForm(res.data, res.quota || null);
+                return;
+            } catch (serverErr) {
+                // Graceful fallback to own key if Vercel GEMINI_API_KEY is not yet configured
+                if (serverErr?.errorCode === 'SERVER_KEY_NOT_CONFIGURED' && ownKey) {
+                    const fallbackData = await scanReceiptWithOwnGeminiKey({ imageBase64, mimeType, categoryNames });
+                    applyReceiptDataToForm(fallbackData, null);
+                    showToast('Sunucu anahtarı henüz tanımlı değil; cihazdaki API anahtarınızla tarandı.', 'info');
+                    return;
+                }
+                if (serverErr?.errorCode === 'PRO_REQUIRED') {
+                    setReceiptStatus('', 'info');
+                    showProUpgradeBanner(
+                        'TravellerMobi Pro Gereklidir',
+                        serverErr.message || 'Sunucu destekli fiş tarama TravellerMobi Pro paketine özeldir.'
+                    );
+                    return;
+                }
+                throw serverErr;
+            }
+        }
+
+        // Free tier: scan via user's own Gemini API key
+        try {
+            const extracted = await scanReceiptWithOwnGeminiKey({
+                imageBase64,
+                mimeType,
+                categoryNames
+            });
+            applyReceiptDataToForm(extracted, null);
+        } catch (freeErr) {
+            setReceiptStatus('', 'info');
+            triggerHaptic('warning');
+            if (freeErr?.reason === 'QUOTA_EXCEEDED') {
+                showProUpgradeBanner(
+                    'Ücretsiz API Kotanız Doldu — Pro\'ya Geçin',
+                    'Kendi Gemini API anahtarınız ücretsiz kullanım limitine ulaştı. Kota veya anahtar hatası yaşamadan, sunucu destekli yapay zeka ile anında fiş taramak için TravellerMobi Pro\'ya yükseltebilirsiniz.'
+                );
+            } else if (freeErr?.reason === 'INVALID_KEY') {
+                showProUpgradeBanner(
+                    'Kendi API Anahtarınız Geçersiz veya Yetkisiz',
+                    `Ayarlar\'daki Mobi AI anahtarınız reddedildi (${freeErr.message}). Anahtar kurulumuyla uğraşmadan tek tıkla fiş taramak için TravellerMobi Pro\'ya geçebilir veya anahtarınızı güncelleyebilirsiniz.`
+                );
+            } else {
+                showProUpgradeBanner(
+                    'Kendi API Anahtarınızla Tarama Başarısız Oldu',
+                    `Ücretsiz katman API çağrısı hata verdi (${freeErr?.message || 'bağlantı/model hatası'}). Kesintisiz ve sunucu destekli AI fiş tarama deneyimi için TravellerMobi Pro\'ya geçebilirsiniz.`
+                );
+            }
+        }
+    } catch (err) {
+        setReceiptStatus(err?.message || 'Fiş taranırken bir hata oluştu.', 'danger');
+        showToast(err?.message || 'Fiş tarama hatası', 'danger');
+    } finally {
+        if (camBtn) camBtn.disabled = false;
+        if (galBtn) galBtn.disabled = false;
+        const camInput = document.getElementById('expense-receipt-camera-input');
+        const galInput = document.getElementById('expense-receipt-gallery-input');
+        if (camInput) camInput.value = '';
+        if (galInput) galInput.value = '';
+    }
+}
 
 function expenseAmountInBase(exp, baseCur) {
     const amt = Number(exp?.amount) || 0;
@@ -246,6 +620,7 @@ export function renderExpenses() {
                 updateExpenseFormParticipants(exp.trip_id, exp.paid_by, exp.split_with);
                 
                 document.getElementById('expense-modal-title').textContent = 'Masrafı Düzenle';
+                resetReceiptScannerUI();
                 document.getElementById('expense-modal').classList.remove('hidden');
             }
         });
@@ -421,6 +796,66 @@ export function initExpensesEvents() {
     if (categoryFilter) {
         categoryFilter.addEventListener('change', () => {
             renderExpenses();
+        });
+    }
+
+    // AI Receipt Scanner events
+    const scanCameraBtn = document.getElementById('btn-expense-scan-camera');
+    const scanGalleryBtn = document.getElementById('btn-expense-scan-gallery');
+    const scanCameraInput = document.getElementById('expense-receipt-camera-input');
+    const scanGalleryInput = document.getElementById('expense-receipt-gallery-input');
+    const proInfoBtn = document.getElementById('btn-expense-pro-info');
+    const gotoAiSettingsBtn = document.getElementById('btn-expense-goto-ai-settings');
+
+    const triggerReceiptPicker = (inputEl) => {
+        if (!inputEl) return;
+        if (!isActiveProOrAdmin() && !(config.geminiApiKey || '').trim()) {
+            showProUpgradeBanner(
+                'Ücretsiz Pakette API Anahtarı Gerekli',
+                'Ücretsiz pakette fiş/fatura tarama kendi Mobi AI (Gemini) API anahtarınızla sınırlıdır. Anahtar kurmadan tek tıkla taramak için TravellerMobi Pro\'ya geçebilir veya Ayarlar\'dan kendi anahtarınızı ekleyebilirsiniz.'
+            );
+            return;
+        }
+        inputEl.click();
+    };
+
+    if (scanCameraBtn && scanCameraInput) {
+        scanCameraBtn.addEventListener('click', () => triggerReceiptPicker(scanCameraInput));
+        scanCameraInput.addEventListener('change', (e) => {
+            const file = e.target.files?.[0];
+            if (file) handleReceiptFileSelected(file);
+        });
+    }
+    if (scanGalleryBtn && scanGalleryInput) {
+        scanGalleryBtn.addEventListener('click', () => triggerReceiptPicker(scanGalleryInput));
+        scanGalleryInput.addEventListener('change', (e) => {
+            const file = e.target.files?.[0];
+            if (file) handleReceiptFileSelected(file);
+        });
+    }
+    if (proInfoBtn) {
+        proInfoBtn.addEventListener('click', () => {
+            const details = document.getElementById('expense-pro-upgrade-details');
+            if (details) {
+                details.classList.toggle('hidden');
+                proInfoBtn.innerHTML = details.classList.contains('hidden')
+                    ? '<i data-lucide="sparkles"></i> Pro Avantajlarını Gör'
+                    : '<i data-lucide="chevron-up"></i> Detayı Gizle';
+                if (window.lucide) window.lucide.createIcons();
+            }
+        });
+    }
+    if (gotoAiSettingsBtn) {
+        gotoAiSettingsBtn.addEventListener('click', () => {
+            const modal = document.getElementById('expense-modal');
+            if (modal) modal.classList.add('hidden');
+            window.location.hash = '#settings';
+            setTimeout(() => {
+                const geminiCard = document.getElementById('settings-gemini-card');
+                if (geminiCard) geminiCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                const keyInput = document.getElementById('settings-gemini-key');
+                if (keyInput) keyInput.focus();
+            }, 250);
         });
     }
 
