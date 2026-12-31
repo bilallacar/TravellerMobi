@@ -1,0 +1,79 @@
+name: Build iOS IPA (Unsigned for Sideloadly / AltStore)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build-ios-ipa:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Capacitor dependencies
+        run: npm install
+
+      - name: Bundle web assets into www
+        run: npm run prepare:www
+
+      - name: Initialize Capacitor iOS platform
+        run: npx cap add ios
+
+      - name: Add iOS Camera, Photo Library & GPS usage descriptions
+        run: |
+          PLIST="ios/App/App/Info.plist"
+          /usr/libexec/PlistBuddy -c "Add :NSLocationWhenInUseUsageDescription string 'Seyahat haritanızda konumunuzu ve yakın mekanları göstermek için konum izni kullanılır.'" "$PLIST" || \
+          /usr/libexec/PlistBuddy -c "Set :NSLocationWhenInUseUsageDescription 'Seyahat haritanızda konumunuzu ve yakın mekanları göstermek için konum izni kullanılır.'" "$PLIST"
+
+          /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string 'Seyahat anılarınıza ve Mobi AI sohbetine fotoğraf eklemek için kamera izni kullanılır.'" "$PLIST" || \
+          /usr/libexec/PlistBuddy -c "Set :NSCameraUsageDescription 'Seyahat anılarınıza ve Mobi AI sohbetine fotoğraf eklemek için kamera izni kullanılır.'" "$PLIST"
+
+          /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryUsageDescription string 'Anılarınıza ve blog yazılarınıza galeriden fotoğraf seçmek için izin kullanılır.'" "$PLIST" || \
+          /usr/libexec/PlistBuddy -c "Set :NSPhotoLibraryUsageDescription 'Anılarınıza ve blog yazılarınıza galeriden fotoğraf seçmek için izin kullanılır.'" "$PLIST"
+
+      - name: Sync Capacitor iOS assets
+        run: npx cap sync ios
+
+      - name: Build Unsigned iOS App (.app)
+        run: |
+          cd ios/App
+          if [ -f Podfile ] && [ ! -d App.xcworkspace ]; then
+            pod install
+          fi
+          if [ -d App.xcworkspace ]; then
+            BUILD_TARGET="-workspace App.xcworkspace"
+          else
+            BUILD_TARGET="-project App.xcodeproj"
+          fi
+          xcodebuild \
+            $BUILD_TARGET \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package Unsigned IPA
+        run: |
+          mkdir -p Payload
+          cp -R ios/App/build/Build/Products/Release-iphoneos/App.app Payload/App.app
+          zip -r TravellerMobi-unsigned.ipa Payload
+
+      - name: Upload iOS IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TravellerMobi-ios-unsigned-ipa
+          path: TravellerMobi-unsigned.ipa
+          if-no-files-found: error

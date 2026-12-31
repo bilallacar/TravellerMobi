@@ -89,12 +89,47 @@ function getStorageKey() {
     return `tm_ai_chat_${uid}`;
 }
 
+function sanitizeGeminiHistory(rawHistory) {
+    if (!Array.isArray(rawHistory)) return [];
+    let cleaned = rawHistory
+        .filter(turn => turn && Array.isArray(turn.parts) && turn.parts.length > 0)
+        .map(turn => ({
+            role: turn.role === 'model' ? 'model' : 'user',
+            parts: turn.parts
+        }));
+
+    // Ensure history always starts with a plain user message (never model or orphaned functionResponse)
+    while (cleaned.length > 0) {
+        const first = cleaned[0];
+        const isFunctionResponse = first.parts.some(p => p && p.functionResponse);
+        if (first.role !== 'user' || isFunctionResponse) {
+            cleaned.shift();
+        } else {
+            break;
+        }
+    }
+
+    // Ensure history does not end with an unanswered model functionCall
+    while (cleaned.length > 0) {
+        const last = cleaned[cleaned.length - 1];
+        if (last.role === 'model' && last.parts.some(p => p && p.functionCall)) {
+            cleaned.pop();
+        } else {
+            break;
+        }
+    }
+
+    return cleaned;
+}
+
 function saveChatSession() {
     try {
-        const leanHistory = geminiHistory.slice(-MAX_HISTORY_TURNS).map(turn => ({
-            ...turn,
-            parts: (turn.parts || []).filter(p => !p.inlineData)
-        }));
+        const leanHistory = sanitizeGeminiHistory(
+            geminiHistory.slice(-MAX_HISTORY_TURNS).map(turn => ({
+                ...turn,
+                parts: (turn.parts || []).filter(p => !p.inlineData)
+            }))
+        );
         sessionStorage.setItem(getStorageKey(), JSON.stringify({
             chatMessages: chatMessages.slice(-30),
             geminiHistory: leanHistory
@@ -113,7 +148,7 @@ function loadChatSession() {
         if (!raw) return;
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed.chatMessages)) chatMessages = parsed.chatMessages;
-        if (Array.isArray(parsed.geminiHistory)) geminiHistory = parsed.geminiHistory;
+        if (Array.isArray(parsed.geminiHistory)) geminiHistory = sanitizeGeminiHistory(parsed.geminiHistory);
     } catch (_) {}
 }
 
@@ -924,9 +959,11 @@ async function sendPromptToGemini(userText, imageAttachment = null) {
     }
 
     chatMessages.push(userMsg);
+    geminiHistory = sanitizeGeminiHistory(geminiHistory);
+    const historyBeforeTurn = geminiHistory.slice();
     geminiHistory.push({ role: 'user', parts: userParts });
     if (geminiHistory.length > MAX_HISTORY_TURNS) {
-        geminiHistory = geminiHistory.slice(-MAX_HISTORY_TURNS);
+        geminiHistory = sanitizeGeminiHistory(geminiHistory.slice(-MAX_HISTORY_TURNS));
     }
     renderChatMessages();
 
@@ -1002,7 +1039,7 @@ async function sendPromptToGemini(userText, imageAttachment = null) {
             }
 
             geminiHistory.push({
-                role: 'function',
+                role: 'user',
                 parts: functionResponseParts
             });
         }
@@ -1018,6 +1055,7 @@ async function sendPromptToGemini(userText, imageAttachment = null) {
         chatMessages.push(assistantMsg);
     } catch (err) {
         console.error('AI Assistant error:', err);
+        geminiHistory = historyBeforeTurn;
         chatMessages.push({
             id: `e_${Date.now()}`,
             role: 'assistant',
