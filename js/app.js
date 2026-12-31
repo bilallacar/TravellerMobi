@@ -192,12 +192,15 @@ async function processPendingMobileIntent() {
     await handleIncomingPlaceIntent(intent);
 }
 
+let routingRunId = 0;
+
 function initNavigation() {
     window.addEventListener('hashchange', handleRouting);
     handleRouting();
 }
 
 async function handleRouting() {
+    const runId = ++routingRunId;
     flushReadingSession();
     const rawHash = window.location.hash || '';
     syncGlobalOfflineBanner();
@@ -230,6 +233,7 @@ async function handleRouting() {
     }
 
     await db.initSupabase();
+    if (runId !== routingRunId) return;
 
     // Handle Supabase Auth email confirmation / recovery / error callback parameters cleanly
     const searchParams = new URLSearchParams(window.location.search);
@@ -256,11 +260,19 @@ async function handleRouting() {
     checkResetPasswordMode();
 
     state.activeUser = await db.getCurrentUser();
+    if (runId !== routingRunId) return;
 
     // Guests land on #explore (Blog & Travel News); signed-in users land on #dashboard
     const effectiveRawHash = (rawHash.includes('access_token=') || rawHash.includes('error=')) ? '' : rawHash;
-    const hash = effectiveRawHash || (state.activeUser ? '#dashboard' : '#explore');
-    const cleanHash = hash.split('?')[0];
+    let hash = effectiveRawHash || (state.activeUser ? '#dashboard' : '#explore');
+    let cleanHash = hash.split('?')[0];
+    if (state.activeUser && cleanHash === '#auth') {
+        hash = '#dashboard';
+        cleanHash = '#dashboard';
+        if (window.location.hash !== '#dashboard') {
+            window.history.replaceState({}, document.title, window.location.pathname + '#dashboard');
+        }
+    }
     const isPublicExploreRoute = cleanHash === '#explore' || cleanHash === '#blog' || cleanHash === '#news' || cleanHash === '#post';
 
     updateActiveNav(hash);
@@ -298,6 +310,7 @@ async function handleRouting() {
                 showToast("Profil doğrulanamadı. Lütfen internet bağlantınızı kontrol edin.", "danger");
             }
         }
+        if (runId !== routingRunId) return;
     }
 
     const adminLink = document.getElementById('nav-admin');
