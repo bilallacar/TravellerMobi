@@ -384,6 +384,7 @@ function truncateText(ctx, text, maxWidth) {
  * Open Story Preview Modal and render live canvas
  */
 export async function openStoryModal({ title, subtitle, places, totalDistMeters }) {
+    activeStoryBlob = null;
     const modal = document.getElementById('modal-story-export');
     const previewWrapper = document.getElementById('story-preview-container');
     if (!modal || !previewWrapper) {

@@ -189,7 +189,12 @@ function syncVisualViewportHeight() {
     const panel = document.getElementById('ai-chatbox-panel');
     if (!panel || panel.classList.contains('hidden')) return;
     if (window.visualViewport) {
-        panel.style.setProperty('--ai-vh', `${Math.round(window.visualViewport.height)}px`);
+        const vv = window.visualViewport;
+        const vh = Math.round(vv.height);
+        const kbOffset = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+        panel.style.setProperty('--ai-vh', `${vh}px`);
+        panel.style.setProperty('--ai-kb-offset', `${kbOffset}px`);
+        panel.classList.toggle('kb-open', kbOffset > 80);
     }
 }
 
@@ -867,7 +872,7 @@ function isApprovedMember() {
     return !!(state.activeUser && state.userProfile && state.userProfile.status === 'approved');
 }
 
-async function callGeminiAPI(contents) {
+async function callGeminiAPI(contents, { allowTools = true } = {}) {
     if (!isApprovedMember()) {
         throw new Error('Mobi AI yalnızca onaylı üyelere özeldir. Lütfen giriş yapın.');
     }
@@ -892,7 +897,7 @@ async function callGeminiAPI(contents) {
             contents,
             tools: getToolDeclarations(),
             toolConfig: {
-                functionCallingConfig: { mode: 'AUTO' }
+                functionCallingConfig: { mode: allowTools ? 'AUTO' : 'NONE' }
             }
         })
     });
@@ -1042,6 +1047,23 @@ async function sendPromptToGemini(userText, imageAttachment = null) {
                 role: 'user',
                 parts: functionResponseParts
             });
+
+            // If we hit MAX_TOOL_ROUNDS with pending tool responses, fetch a final text-only synthesis
+            if (round === MAX_TOOL_ROUNDS - 1) {
+                const finalContent = await callGeminiAPI(geminiHistory, { allowTools: false });
+                geminiHistory.push({
+                    role: 'model',
+                    parts: finalContent.parts || []
+                });
+                const synthText = (finalContent.parts || [])
+                    .filter(p => typeof p.text === 'string')
+                    .map(p => p.text)
+                    .join('\n')
+                    .trim();
+                if (synthText) {
+                    finalAssistantText = synthText;
+                }
+            }
         }
 
         const assistantMsg = {
@@ -1312,6 +1334,7 @@ export function initAiAssistant() {
 
     if (window.visualViewport) {
         window.visualViewport.addEventListener('resize', syncVisualViewportHeight);
+        window.visualViewport.addEventListener('scroll', syncVisualViewportHeight);
     }
 
     document.addEventListener('keydown', (e) => {
@@ -1339,6 +1362,27 @@ export function initAiAssistant() {
                     : 'Önizleme ve onay modu açıldı.',
                 'info'
             );
+        });
+    }
+
+    const pasteInlineKeyBtn = document.getElementById('btn-paste-ai-inline-key');
+    if (pasteInlineKeyBtn) {
+        pasteInlineKeyBtn.addEventListener('click', async () => {
+            const keyInput = document.getElementById('ai-inline-key-input');
+            if (!keyInput) return;
+            try {
+                if (navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
+                    const clip = (await navigator.clipboard.readText() || '').trim();
+                    if (clip) {
+                        keyInput.value = clip;
+                        keyInput.focus();
+                        showToast('API anahtarı panodan yapıştırıldı, Kaydet\'e basabilirsiniz.', 'success');
+                        return;
+                    }
+                }
+            } catch (_) {}
+            keyInput.focus();
+            showToast('Panoya erişilemedi. Kutuya uzun basıp "Yapıştır" deyin.', 'info');
         });
     }
 

@@ -1,6 +1,7 @@
 // js/modules/share.js - Read-Only Share System with 4-Digit PIN Security, Cloud Short-Links & Infographic Layout
 
 import { state } from '../state.js';
+import { config, isNativeApp } from '../../config.js';
 import * as db from '../../db.js';
 import { showToast, escapeHtml, calculateDistance } from '../utils.js';
 import { PLACE_CATEGORIES } from './places.js';
@@ -384,11 +385,12 @@ export async function openShareModal() {
         const countEl = document.getElementById('share-modal-place-count');
         if (countEl) countEl.textContent = `${state.placesList.length} Gezi Noktası`;
 
-        // Reset PIN options (Default: 4-digit PIN ON)
+        // Restore saved PIN toggle state (Default: 4-digit PIN ON for new shares)
         const pinCheckbox = document.getElementById('share-pin-enable');
         const pinContainer = document.getElementById('share-pin-input-container');
-        if (pinCheckbox) pinCheckbox.checked = true;
-        if (pinContainer) pinContainer.classList.remove('hidden');
+        const shouldEnablePin = savedShare && typeof savedShare.pinEnabled === 'boolean' ? savedShare.pinEnabled : true;
+        if (pinCheckbox) pinCheckbox.checked = shouldEnablePin;
+        if (pinContainer) pinContainer.classList.toggle('hidden', !shouldEnablePin);
 
         // Sync PIN value to input & display badge
         const pinInput = document.getElementById('share-pin-code');
@@ -396,8 +398,12 @@ export async function openShareModal() {
 
         const pinBadgeEl = document.getElementById('share-pin-display-badge');
         if (pinBadgeEl) {
-            pinBadgeEl.textContent = `PIN: ${currentModalPin}`;
-            pinBadgeEl.style.display = 'inline-block';
+            if (shouldEnablePin && currentModalPin) {
+                pinBadgeEl.textContent = `PIN: ${currentModalPin}`;
+                pinBadgeEl.style.display = 'inline-block';
+            } else {
+                pinBadgeEl.style.display = 'none';
+            }
         }
 
         const linkResultInput = document.getElementById('share-link-result');
@@ -505,10 +511,21 @@ async function updateShareLinkPreview() {
     // Ignore stale request if a newer update started in the meantime
     if (currentSeq !== sharePreviewSeq) return;
 
+    // Persist user's PIN enabled preference
+    try {
+        localStorage.setItem(`trip_share_${state.activeTripId}`, JSON.stringify({
+            slug,
+            pin: pin || currentModalPin,
+            pinEnabled: !!isPinEnabled
+        }));
+    } catch (_) {}
+
     // 3. Form final URL:
     // If cloud saved: clean short link WITHOUT leaking PIN hash in URL (e.g. https://.../#s=atina-4a9b1c2d)
     // If offline/fallback: URL-safe Base64URL payload
-    const baseUrl = window.location.origin + window.location.pathname;
+    const baseUrl = isNativeApp()
+        ? `${config.appPublicUrl.replace(/\/+$/, '')}/`
+        : (window.location.origin + window.location.pathname);
     let fullUrl = '';
 
     if (savedToCloud) {
@@ -537,6 +554,37 @@ async function updateShareLinkPreview() {
 }
 
 /**
+ * iOS-safe clipboard write helper
+ */
+async function copyTextReliable(text) {
+    const clean = String(text || '').trim();
+    if (!clean) return false;
+    try {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            await navigator.clipboard.writeText(clean);
+            return true;
+        }
+    } catch (_) {}
+    try {
+        const ta = document.createElement('textarea');
+        ta.value = clean;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.top = '0';
+        ta.style.left = '-9999px';
+        ta.style.fontSize = '16px';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.setSelectionRange(0, clean.length);
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        return !!ok;
+    } catch (_) {
+        return false;
+    }
+}
+
+/**
  * Copy share link to clipboard
  */
 async function copyShareLink() {
@@ -546,13 +594,13 @@ async function copyShareLink() {
         return;
     }
 
-    try {
-        await navigator.clipboard.writeText(linkInput.value);
-        showToast("📋 Paylaşım linki panoya kopyalandı!", "success");
-    } catch (e) {
-        linkInput.select();
-        document.execCommand('copy');
-        showToast("📋 Link kopyalandı!", "success");
+    const copied = await copyTextReliable(linkInput.value);
+    if (copied) {
+        showToast("Paylaşım linki panoya kopyalandı!", "success");
+    } else {
+        linkInput.focus();
+        linkInput.setSelectionRange(0, linkInput.value.length);
+        showToast("Otomatik kopyalanamadı. Seçili linke dokunup Kopyala deyin.", "warning");
     }
 }
 
@@ -563,11 +611,12 @@ async function copySharePin() {
     const pinInput = document.getElementById('share-pin-code');
     if (!pinInput || !pinInput.value) return;
 
-    try {
-        await navigator.clipboard.writeText(pinInput.value.trim());
-        showToast(`🔑 PIN kodu (${pinInput.value.trim()}) panoya kopyalandı!`, "success");
-    } catch (e) {
-        showToast(`PIN: ${pinInput.value.trim()}`, "info");
+    const pinVal = pinInput.value.trim();
+    const copied = await copyTextReliable(pinVal);
+    if (copied) {
+        showToast(`PIN kodu (${pinVal}) panoya kopyalandı!`, "success");
+    } else {
+        showToast(`PIN kodu: ${pinVal}`, "info");
     }
 }
 
@@ -1082,8 +1131,11 @@ function renderShareMap(places) {
         sharePolylineLayer = L.layerGroup().addTo(shareMapInstance);
         shareMarkersLayer = L.layerGroup().addTo(shareMapInstance);
 
-        // Listen for zoom to toggle labels
+        // Listen for zoom to toggle labels and render Lucide icons inside popups
         shareMapInstance.on('zoomend', () => updateShareMapZoomClass());
+        shareMapInstance.on('popupopen', () => {
+            if (window.lucide) window.lucide.createIcons();
+        });
     }
 
     setTimeout(() => {

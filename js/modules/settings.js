@@ -1,6 +1,6 @@
 // js/modules/settings.js
 
-import { state } from '../state.js';
+import { state, resetState } from '../state.js';
 import { config, savePreferences, saveGeminiConfig } from '../../config.js';
 import * as db from '../../db.js';
 import { showToast, escapeHtml } from '../utils.js';
@@ -184,12 +184,36 @@ export function initSettingsEvents() {
         });
     }
 
+    const pasteGeminiKeyBtn = document.getElementById('btn-paste-gemini-key');
+    if (pasteGeminiKeyBtn) {
+        pasteGeminiKeyBtn.addEventListener('click', async () => {
+            const keyInput = document.getElementById('settings-gemini-key');
+            if (!keyInput) return;
+            try {
+                if (navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
+                    const clip = (await navigator.clipboard.readText() || '').trim();
+                    if (clip) {
+                        keyInput.value = clip;
+                        keyInput.focus();
+                        showToast('API anahtarı panodan yapıştırıldı, Kaydet\'e basabilirsiniz.', 'success');
+                        return;
+                    }
+                }
+            } catch (_) {}
+            keyInput.focus();
+            showToast('Panoya erişilemedi. Kutuya uzun basıp "Yapıştır" deyin.', 'info');
+        });
+    }
+
     const toggleGeminiKeyBtn = document.getElementById('btn-toggle-gemini-key');
     if (toggleGeminiKeyBtn) {
         toggleGeminiKeyBtn.addEventListener('click', () => {
             const keyInput = document.getElementById('settings-gemini-key');
             if (!keyInput) return;
-            keyInput.type = keyInput.type === 'password' ? 'text' : 'password';
+            const showing = keyInput.type === 'password';
+            keyInput.type = showing ? 'text' : 'password';
+            toggleGeminiKeyBtn.innerHTML = `<i data-lucide="${showing ? 'eye-off' : 'eye'}"></i>`;
+            if (window.lucide) window.lucide.createIcons();
         });
     }
 
@@ -218,19 +242,25 @@ export function initSettingsEvents() {
     const themeDark = document.getElementById('btn-theme-dark');
     const themeLight = document.getElementById('btn-theme-light');
     if (themeDark && themeLight) {
+        const updateThemeBtnStates = (activeTheme) => {
+            themeDark.classList.toggle('btn-primary', activeTheme === 'dark');
+            themeDark.classList.toggle('btn-secondary', activeTheme !== 'dark');
+            themeLight.classList.toggle('btn-primary', activeTheme === 'light');
+            themeLight.classList.toggle('btn-secondary', activeTheme !== 'light');
+        };
         themeDark.addEventListener('click', () => {
             document.body.classList.remove('light-theme');
             document.body.classList.add('dark-theme');
             savePreferences(config.defaultCurrency, 'dark');
             window.dispatchEvent(new CustomEvent('theme-changed', { detail: { theme: 'dark' } }));
-            loadSettingsForm();
+            updateThemeBtnStates('dark');
         });
         themeLight.addEventListener('click', () => {
             document.body.classList.remove('dark-theme');
             document.body.classList.add('light-theme');
             savePreferences(config.defaultCurrency, 'light');
             window.dispatchEvent(new CustomEvent('theme-changed', { detail: { theme: 'light' } }));
-            loadSettingsForm();
+            updateThemeBtnStates('light');
         });
     }
 
@@ -355,9 +385,8 @@ export function initSettingsEvents() {
             }
             try {
                 await db.deleteOwnAccount();
-                state.activeUser = null;
-                state.userProfile = null;
-                state.isAdmin = false;
+                saveGeminiConfig('', config.geminiModel);
+                resetState();
                 setAiLauncherVisible(false);
                 clearAdminViewState();
                 deleteAccountForm.reset();

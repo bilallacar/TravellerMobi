@@ -67,7 +67,8 @@ export function convertCurrency(amount, from, to) {
 // Client-side image compression using HTML Canvas (converts non-GIF images to compact WebP when supported)
 export function compressImage(file, maxWidth = 1000, quality = 0.7, preferWebp = true) {
     return new Promise((resolve) => {
-        if (!file || !file.type.startsWith('image/') || file.type === 'image/gif') {
+        const mime = (file?.type || '').toLowerCase();
+        if (!file || (mime && !mime.startsWith('image/')) || mime === 'image/gif') {
             resolve(file);
             return;
         }

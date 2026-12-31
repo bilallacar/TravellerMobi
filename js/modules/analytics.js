@@ -1,7 +1,7 @@
 // js/modules/analytics.js - Privacy-friendly Visitor Traffic Tracker, Bot/Localhost Filter & Detailed Device Detection
 
 import * as db from '../../db.js';
-import { getApiUrl } from '../../config.js';
+import { getApiUrl, isNativeApp } from '../../config.js';
 import { state } from '../state.js';
 
 const VISITOR_ID_KEY = 'travellermobi_visitor_id_v1';
@@ -46,6 +46,7 @@ export function setAnalyticsConsent(choice) {
 }
 
 function isLocalDevHost() {
+    if (isNativeApp()) return false;
     const host = (window.location.hostname || '').toLowerCase();
     return (
         !host ||

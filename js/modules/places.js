@@ -1373,6 +1373,8 @@ export function closePlaceBottomSheet() {
 function renderRoutePolyline() {
     if (!mapInstance || !routePolylineLayer) return;
     routePolylineLayer.clearLayers();
+    const summaryEl = document.getElementById('places-route-total-summary');
+    if (summaryEl) summaryEl.classList.add('hidden');
     if (!showRouteLine) return;
 
     // Only draw route line if inside a trip (not general city guide with scattered places across towns)

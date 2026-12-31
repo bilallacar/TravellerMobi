@@ -221,7 +221,8 @@ async function handleRouting() {
         showView('share');
         setAiLauncherVisible(false);
         setDesktopThemeToggleVisible(false);
-        db.initSupabase();
+        await db.initSupabase();
+        if (runId !== routingRunId) return;
         await loadShareView(rawHash);
         trackPageView(rawHash);
         return;

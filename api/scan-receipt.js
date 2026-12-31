@@ -147,14 +147,35 @@ async function verifySessionAndQuota(bearerToken) {
     return { ok: true, user, supabaseUrl, supabaseAnonKey, migrationMissing: false, quota: q };
 }
 
+function parseFlexibleAmount(rawVal) {
+    if (typeof rawVal === 'number') {
+        return Number.isFinite(rawVal) && rawVal > 0 ? rawVal : NaN;
+    }
+    let s = String(rawVal ?? '').replace(/[^\d.,]/g, '');
+    if (!s) return NaN;
+    const lastDot = s.lastIndexOf('.');
+    const lastComma = s.lastIndexOf(',');
+    if (lastDot !== -1 && lastComma !== -1) {
+        s = lastComma > lastDot
+            ? s.replace(/\./g, '').replace(',', '.')
+            : s.replace(/,/g, '');
+    } else if (lastComma !== -1) {
+        const decPart = s.slice(lastComma + 1);
+        s = decPart.length <= 2 ? s.replace(',', '.') : s.replace(/,/g, '');
+    } else if (lastDot !== -1) {
+        const parts = s.split('.');
+        if (parts.length > 2) {
+            const last = parts.pop();
+            s = last.length <= 2 ? `${parts.join('')}.${last}` : `${parts.join('')}${last}`;
+        }
+    }
+    return Number(s);
+}
+
 function normalizeReceiptResult(raw, categoryNames) {
     const obj = (raw && typeof raw === 'object') ? raw : {};
 
-    let amount = Number(obj.amount);
-    if (!Number.isFinite(amount) || amount <= 0) {
-        const cleaned = String(obj.amount ?? '').replace(/[^\d.,]/g, '').replace(',', '.');
-        amount = Number(cleaned);
-    }
+    let amount = parseFlexibleAmount(obj.amount);
     if (!Number.isFinite(amount) || amount <= 0) {
         amount = null;
     } else {

@@ -140,6 +140,7 @@ export function initSupabase() {
                         if (session?.user) {
                             currentCachedUserId = session.user.id;
                             saveCachedAuthUser(session.user);
+                            syncOfflineQueue();
                         } else if (event === 'SIGNED_OUT') {
                             currentCachedUserId = null;
                             clearCachedAuthState();
@@ -451,14 +452,23 @@ function getCacheKey(baseKey) {
 }
 
 function getLocalCache(baseKey) {
-    const key = getCacheKey(baseKey);
-    const data = localStorage.getItem(key);
-    return data ? JSON.parse(data) : [];
+    try {
+        const key = getCacheKey(baseKey);
+        const data = localStorage.getItem(key);
+        return data ? JSON.parse(data) : [];
+    } catch (err) {
+        console.warn(`Local cache read failed for ${baseKey}:`, err);
+        return [];
+    }
 }
 
 function setLocalCache(baseKey, data) {
-    const key = getCacheKey(baseKey);
-    localStorage.setItem(key, JSON.stringify(data));
+    try {
+        const key = getCacheKey(baseKey);
+        localStorage.setItem(key, JSON.stringify(data));
+    } catch (err) {
+        console.warn(`Local cache write failed for ${baseKey}:`, err);
+    }
 }
 
 /**
@@ -624,7 +634,19 @@ async function runOfflineQueueSync(onProgress) {
 
     console.log(`Syncing ${queue.length} offline actions to Supabase...`);
     let completedCount = 0;
-    const remainingQueue = [...queue];
+    const processedIds = new Set();
+
+    const flushProcessedFromFreshQueue = () => {
+        if (processedIds.size === 0) return;
+        const freshQueue = getLocalCache(CACHE_KEYS.QUEUE).filter(q => !processedIds.has(q.id));
+        setLocalCache(CACHE_KEYS.QUEUE, freshQueue);
+    };
+
+    const isLikelyNetworkError = (err) => {
+        if (!hasInternet()) return true;
+        const msg = String(err?.message || err || '').toLowerCase();
+        return msg.includes('failed to fetch') || msg.includes('networkerror') || msg.includes('network request failed') || msg.includes('load failed') || msg.includes('timeout');
+    };
 
     for (const item of queue) {
         try {
@@ -726,26 +748,32 @@ async function runOfflineQueueSync(onProgress) {
                 }
             }
 
-            // Remove item from remaining list after success
-            const index = remainingQueue.findIndex(q => q.id === item.id);
-            if (index > -1) remainingQueue.splice(index, 1);
+            // Mark item processed
+            processedIds.add(item.id);
             completedCount++;
             
         } catch (err) {
             console.error(`Sync error on action: ${item.action}`, err);
-            // Stop syncing rest of items if network issue occurred
-            setLocalCache(CACHE_KEYS.QUEUE, remainingQueue);
-            window.dispatchEvent(new CustomEvent('offline-queue-changed'));
-            return { success: false, reason: 'error', error: err };
+            if (isLikelyNetworkError(err)) {
+                // Stop syncing rest of items if network issue occurred
+                flushProcessedFromFreshQueue();
+                window.dispatchEvent(new CustomEvent('offline-queue-changed'));
+                return { success: false, reason: 'error', error: err };
+            }
+            // Permanent non-network error (e.g., 400 / RLS / constraint): drop blocking item so valid items continue
+            console.warn(`Dropping permanently failing offline queue item (${item.action}, id=${item.id}) to unblock queue.`);
+            processedIds.add(item.id);
         }
     }
 
-    // Update queue storage with leftover items
-    setLocalCache(CACHE_KEYS.QUEUE, remainingQueue);
+    // Update queue storage removing only processed items (preserving any newly queued in-flight actions)
+    flushProcessedFromFreshQueue();
     window.dispatchEvent(new CustomEvent('offline-queue-changed'));
 
-    // Reload active data lists to fetch cloud-fresh updates
-    window.dispatchEvent(new CustomEvent('sync-completed'));
+    if (completedCount > 0) {
+        // Reload active data lists to fetch cloud-fresh updates
+        window.dispatchEvent(new CustomEvent('sync-completed'));
+    }
     return { success: true, count: completedCount };
 }
 
@@ -904,6 +932,8 @@ export async function deleteTrip(tripId) {
     setLocalCache(CACHE_KEYS.MEMORIES, memories);
     const places = getLocalCache(CACHE_KEYS.PLACES).filter(p => String(p.trip_id) !== targetId);
     setLocalCache(CACHE_KEYS.PLACES, places);
+    const reservations = getLocalCache(CACHE_KEYS.RESERVATIONS).filter(r => String(r.trip_id) !== targetId);
+    setLocalCache(CACHE_KEYS.RESERVATIONS, reservations);
 
     // Cancel pending create/update and orphan child actions in sync queue
     const hadPendingCreate = pruneSyncQueueByRecord(

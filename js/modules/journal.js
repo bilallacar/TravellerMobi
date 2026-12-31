@@ -7,8 +7,9 @@ import { showToast, compressImage, escapeHtml } from '../utils.js';
 export async function loadJournalData() {
     state.tripsList = await db.getTrips();
 
-    if (!state.activeTripId && state.tripsList.length > 0) {
-        state.activeTripId = state.tripsList[0].id;
+    const hasValidTrip = state.tripsList.some(t => t.id === state.activeTripId);
+    if (!hasValidTrip) {
+        state.activeTripId = state.tripsList.length > 0 ? state.tripsList[0].id : null;
     }
 
     const filterSelect = document.getElementById('journal-trip-filter');

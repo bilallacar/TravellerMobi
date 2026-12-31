@@ -23,8 +23,9 @@ export async function loadDashboardData() {
     state.expensesList = await db.getExpenses();
     state.memoriesList = await db.getMemories();
 
-    if (!state.activeTripId && state.tripsList.length > 0) {
-        state.activeTripId = state.tripsList[0].id;
+    const hasValidTrip = state.tripsList.some(t => t.id === state.activeTripId);
+    if (!hasValidTrip) {
+        state.activeTripId = state.tripsList.length > 0 ? state.tripsList[0].id : null;
     }
 
     if (state.activeTripId) {
@@ -47,7 +48,7 @@ export function renderDashboard() {
     if (userEmailEl && state.activeUser) {
         userEmailEl.textContent = state.activeUser.email;
         const avatarEl = document.getElementById('user-avatar');
-        if (avatarEl) avatarEl.textContent = state.activeUser.email[0].toUpperCase();
+        if (avatarEl) avatarEl.textContent = (state.activeUser.email || '?')[0].toUpperCase();
     }
 
     const syncBadge = document.getElementById('dash-sync-badge');

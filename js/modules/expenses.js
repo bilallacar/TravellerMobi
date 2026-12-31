@@ -98,13 +98,38 @@ function fileToBase64Payload(file) {
     });
 }
 
+function parseFlexibleAmount(rawVal) {
+    if (typeof rawVal === 'number') {
+        return Number.isFinite(rawVal) && rawVal > 0 ? rawVal : NaN;
+    }
+    let s = String(rawVal ?? '').replace(/[^\d.,]/g, '');
+    if (!s) return NaN;
+    const lastDot = s.lastIndexOf('.');
+    const lastComma = s.lastIndexOf(',');
+    if (lastDot !== -1 && lastComma !== -1) {
+        if (lastComma > lastDot) {
+            // European/Turkish: 1.250,50
+            s = s.replace(/\./g, '').replace(',', '.');
+        } else {
+            // US/UK: 1,250.50
+            s = s.replace(/,/g, '');
+        }
+    } else if (lastComma !== -1) {
+        const decPart = s.slice(lastComma + 1);
+        s = decPart.length <= 2 ? s.replace(',', '.') : s.replace(/,/g, '');
+    } else if (lastDot !== -1) {
+        const parts = s.split('.');
+        if (parts.length > 2) {
+            const last = parts.pop();
+            s = last.length <= 2 ? `${parts.join('')}.${last}` : `${parts.join('')}${last}`;
+        }
+    }
+    return Number(s);
+}
+
 function normalizeClientReceiptData(raw, categoryNames) {
     const obj = (raw && typeof raw === 'object') ? raw : {};
-    let amount = Number(obj.amount);
-    if (!Number.isFinite(amount) || amount <= 0) {
-        const cleaned = String(obj.amount ?? '').replace(/[^\d.,]/g, '').replace(',', '.');
-        amount = Number(cleaned);
-    }
+    let amount = parseFlexibleAmount(obj.amount);
     amount = (Number.isFinite(amount) && amount > 0) ? Math.round(amount * 100) / 100 : null;
 
     let currency = String(obj.currency || '').trim().toUpperCase();
@@ -398,8 +423,9 @@ export async function loadExpensesData() {
     state.tripsList = await db.getTrips();
     state.categoriesList = await db.getCategories();
 
-    if (!state.activeTripId && state.tripsList.length > 0) {
-        state.activeTripId = state.tripsList[0].id;
+    const hasValidTrip = state.tripsList.some(t => t.id === state.activeTripId);
+    if (!hasValidTrip) {
+        state.activeTripId = state.tripsList.length > 0 ? state.tripsList[0].id : null;
     }
     
     const filterSelect = document.getElementById('expense-trip-filter');
@@ -923,7 +949,7 @@ export function renderExpenseAnalysis() {
     const memberCatSpent = {}; // { member: { category: amount } }
 
     state.expensesList.forEach(e => {
-        const amountInBase = convertCurrency(e.amount, e.currency, baseCur);
+        const amountInBase = expenseAmountInBase(e, baseCur);
         totalSpent += amountInBase;
 
         const cat = state.categoriesList.find(c => c.id === e.category_id);

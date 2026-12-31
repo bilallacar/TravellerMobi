@@ -29,3 +29,30 @@ export const fallbackRates = {
     GBP: 0.755,
     JPY: 159.80
 };
+
+export function resetState() {
+    Object.values(state.photoBlobUrls || {}).forEach((url) => {
+        try {
+            if (typeof url === 'string' && url.startsWith('blob:')) {
+                URL.revokeObjectURL(url);
+            }
+        } catch (_) {}
+    });
+    state.activeUser = null;
+    state.userProfile = null;
+    state.isAdmin = false;
+    state.tripsList = [];
+    state.expensesList = [];
+    state.categoriesList = [];
+    state.memoriesList = [];
+    state.placesList = [];
+    state.reservationsList = [];
+    state.activePlaceFilter = 'all';
+    state.selectedPlaceForEdit = null;
+    state.activeTripId = null;
+    state.currentGalleryTab = 'all';
+    state.selectedPhotoFile = null;
+    state.tempTripParticipants = [];
+    state.photoBlobUrls = {};
+    state.pendingPhotoLoads = new Set();
+}

@@ -1,6 +1,6 @@
 // js/modules/auth.js
 
-import { state } from '../state.js';
+import { state, resetState } from '../state.js';
 import * as db from '../../db.js';
 import { showToast } from '../utils.js';
 import { identifyVisitor, trackEvent } from './analytics.js';
@@ -242,9 +242,7 @@ export function initAuthEvents() {
         if (e) e.preventDefault();
         try {
             await db.signOut();
-            state.activeUser = null;
-            state.userProfile = null;
-            state.isAdmin = false;
+            resetState();
             setAiLauncherVisible(false);
             clearAdminViewState();
             showToast('Çıkış yapıldı', 'info');
