@@ -1426,7 +1426,6 @@ function renderRoutePolyline() {
     routePolylineLayer.addLayer(polyline);
 
     // Update total route summary pill in header if element exists
-    const summaryEl = document.getElementById('places-route-total-summary');
     if (summaryEl) {
         summaryEl.innerHTML = `<i data-lucide="route" style="width:13px;height:13px;vertical-align:-2px;margin-right:4px;"></i> Rota: <strong>${totalText}</strong> (~${walkMin} dk yürüme)`;
         summaryEl.classList.remove('hidden');
